@@ -1,0 +1,247 @@
+
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>اسکنر بارکد MASA</title>
+
+  <script src="https://unpkg.com/@zxing/browser@0.2.1"></script>
+
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      padding: 24px 16px;
+      background: #f5f5f5;
+      color: #222;
+      font-family: Tahoma, Arial, sans-serif;
+      text-align: center;
+    }
+
+    .container {
+      max-width: 480px;
+      margin: 30px auto;
+      padding: 22px;
+      background: white;
+      border-radius: 16px;
+      box-shadow: 0 3px 15px #00000012;
+    }
+
+    h2 {
+      margin-top: 5px;
+    }
+
+    video {
+      display: none;
+      width: 100%;
+      margin-top: 18px;
+      border-radius: 12px;
+      background: #111;
+    }
+
+    button, input {
+      width: 100%;
+      padding: 14px;
+      margin-top: 12px;
+      border-radius: 9px;
+      font-size: 16px;
+    }
+
+    button {
+      border: 0;
+      background: #222;
+      color: white;
+      cursor: pointer;
+    }
+
+    button:disabled {
+      opacity: .5;
+    }
+
+    input {
+      border: 1px solid #ccc;
+      text-align: center;
+    }
+
+    #status {
+      margin: 18px 0;
+      line-height: 1.8;
+      font-size: 14px;
+    }
+
+    #result {
+      display: none;
+      padding: 12px;
+      background: #e8f5e9;
+      border-radius: 8px;
+      direction: ltr;
+      font-weight: bold;
+      overflow-wrap: anywhere;
+    }
+  </style>
+</head>
+
+<body>
+  <div class="container">
+
+    <h2>MASA</h2>
+    <p>اسکن بارکد محصول</p>
+
+    <div id="status">
+      برای شروع، دکمه زیر را بزنید.
+    </div>
+
+    <video id="video" playsinline muted></video>
+
+    <button id="startButton">
+      شروع اسکن با دوربین
+    </button>
+
+    <button id="stopButton" style="display:none;">
+      توقف دوربین
+    </button>
+
+    <div id="result"></div>
+
+    <input
+      id="manualBarcode"
+      type="text"
+      placeholder="یا بارکد را دستی وارد کنید"
+    >
+
+    <button id="sendButton">
+      ارسال بارکد به MASA
+    </button>
+
+  </div>
+
+  <script>
+    const video = document.getElementById('video');
+    const statusBox = document.getElementById('status');
+    const startButton = document.getElementById('startButton');
+    const stopButton = document.getElementById('stopButton');
+    const manualBarcode = document.getElementById('manualBarcode');
+    const sendButton = document.getElementById('sendButton');
+    const resultBox = document.getElementById('result');
+
+    let codeReader = null;
+    let scannerControls = null;
+    let scanning = false;
+
+    function stopScanner() {
+      scanning = false;
+
+      if (scannerControls) {
+        scannerControls.stop();
+        scannerControls = null;
+      }
+
+      video.srcObject = null;
+      video.style.display = 'none';
+
+      stopButton.style.display = 'none';
+      startButton.disabled = false;
+    }
+
+    async function startScanner() {
+      if (!navigator.mediaDevices ||
+          !navigator.mediaDevices.getUserMedia) {
+        statusBox.textContent =
+          'دسترسی به دوربین امکان‌پذیر نیست. صفحه را در Safari باز کنید.';
+        return;
+      }
+
+      if (!window.ZXingBrowser) {
+        statusBox.textContent =
+          'کتابخانه اسکن بارگذاری نشده است. اتصال اینترنت را بررسی کنید.';
+        return;
+      }
+
+      try {
+        startButton.disabled = true;
+        statusBox.textContent = 'در حال فعال‌سازی دوربین...';
+
+        video.style.display = 'block';
+        stopButton.style.display = 'block';
+
+        codeReader = new ZXingBrowser.BrowserMultiFormatReader();
+        scanning = true;
+
+        const controls = await codeReader.decodeFromVideoDevice(
+          undefined,
+          video,
+          (result, error, callbackControls) => {
+
+            if (callbackControls) {
+              scannerControls = callbackControls;
+            }
+
+            if (result && scanning) {
+              const value = String(result.getText()).trim();
+
+              if (value) {
+                manualBarcode.value = value;
+                resultBox.style.display = 'block';
+                resultBox.textContent = 'بارکد: ' + value;
+
+                statusBox.textContent =
+                  'بارکد با موفقیت خوانده شد.';
+
+                stopScanner();
+                sendBarcode();
+              }
+            }
+          }
+        );
+
+        if (scanning && !scannerControls) {
+          scannerControls = controls;
+        }
+
+        if (scanning) {
+          statusBox.textContent =
+            'دوربین را مقابل بارکد محصول قرار دهید.';
+        }
+
+      } catch (error) {
+        stopScanner();
+        statusBox.textContent =
+          error.message || 'فعال‌سازی دوربین ناموفق بود.';
+      }
+    }
+
+    function sendBarcode() {
+      const value = manualBarcode.value.trim();
+
+      if (!value) {
+        statusBox.textContent = 'ابتدا بارکد را وارد یا اسکن کنید.';
+        return;
+      }
+
+      if (window.opener && !window.opener.closed) {
+        window.opener.postMessage({
+          type: 'MASA_BARCODE_SCANNED',
+          barcode: value
+        }, '*');
+
+        statusBox.textContent =
+          'بارکد به صفحه MASA ارسال شد.';
+      } else {
+        statusBox.textContent =
+          'صفحه MASA باز نیست. بارکد را کپی کنید.';
+      }
+    }
+
+    startButton.addEventListener('click', startScanner);
+    stopButton.addEventListener('click', stopScanner);
+    sendButton.addEventListener('click', sendBarcode);
+
+    window.addEventListener('beforeunload', stopScanner);
+  </script>
+
+</body>
+</html>
